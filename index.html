@@ -112,17 +112,19 @@ input.t:focus,select.t:focus,textarea.t:focus{outline:none;border-color:var(--na
 #splash.hide{opacity:0;pointer-events:none}
 #splash .stage{position:relative;width:min(78vw,380px);aspect-ratio:1}
 #splash .stage img{position:absolute;display:block}
-#splash .coin{left:18.99%;top:18.99%;width:61.96%;animation:rise 1.1s cubic-bezier(.2,.9,.25,1.15) both}
-#splash .cl{left:1.9%;top:67.04%;width:31.15%;animation:cloudL 2.4s ease-in-out both}
-#splash .cr{left:67.04%;top:12.79%;width:25.2%;animation:cloudR 2.4s ease-in-out both}
-#splash .seal{left:68.36%;top:68.36%;width:12.79%;animation:stamp .35s 1.05s cubic-bezier(.3,1.6,.5,1) both}
-#splash .name{position:absolute;left:0;right:0;top:104%;text-align:center;color:#F3E3B0;font-size:22px;letter-spacing:.3em;font-weight:700;animation:fadeup .6s .9s both}
+#splash .coin{left:18.99%;top:18.99%;width:61.96%;animation:rise 1.7s cubic-bezier(.2,.9,.25,1.12) both}
+#splash .cl{left:1.9%;top:67.04%;width:31.15%;animation:cloudL 1.6s ease-out both,drift 3.2s 1.6s ease-in-out infinite}
+#splash .cr{left:67.04%;top:12.79%;width:25.2%;animation:cloudR 1.6s ease-out both,driftR 3.2s 1.6s ease-in-out infinite}
+#splash .seal{left:68.36%;top:68.36%;width:12.79%;animation:stamp .45s 1.75s cubic-bezier(.3,1.6,.5,1) both}
+#splash .name{position:absolute;left:0;right:0;top:104%;text-align:center;color:#F3E3B0;font-size:22px;letter-spacing:.3em;font-weight:700;animation:fadeup .7s 2.1s both}
 @keyframes rise{0%{transform:translateY(70vh) scale(.6) rotate(-20deg);opacity:0}60%{opacity:1}100%{transform:none;opacity:1}}
 @keyframes cloudL{0%{transform:translateX(-60%);opacity:0}40%{opacity:1}100%{transform:translateX(0);opacity:1}}
 @keyframes cloudR{0%{transform:translateX(60%);opacity:0}40%{opacity:1}100%{transform:translateX(0);opacity:1}}
 @keyframes stamp{0%{transform:scale(2.6) rotate(-12deg);opacity:0}100%{transform:none;opacity:1}}
 @keyframes fadeup{0%{transform:translateY(12px);opacity:0}100%{transform:none;opacity:1}}
-@keyframes drift{0%,100%{transform:translateX(0)}50%{transform:translateX(6%)}}
+@keyframes drift{0%,100%{transform:translateX(0)}50%{transform:translateX(8%)}}
+@keyframes driftR{0%,100%{transform:translateX(0)}50%{transform:translateX(-8%)}}
+#splash.replay *{animation-name:none!important}
 @media (prefers-reduced-motion: reduce){#splash *{animation:none!important}}
 </style>
 </head>
@@ -544,12 +546,24 @@ let startY = null;
 window.addEventListener("touchstart", e => { startY = window.scrollY === 0 ? e.touches[0].clientY : null; }, {passive: true});
 window.addEventListener("touchend", e => { if (startY !== null && e.changedTouches[0].clientY - startY > 110 && state.screen === "main" && state.tab !== "add") { toast("更新中…"); reloadHome(); } startY = null; });
 
-/* 開場動畫：至少播 1.8 秒，點一下可以跳過 */
-(function(){ const sp = $("#splash"); if (!sp) return; const t0 = Date.now();
-  const hide = () => { sp.classList.add("hide"); setTimeout(() => sp.remove(), 500); };
-  sp.addEventListener("click", hide);
-  const wait = () => { if (state.screen !== "loading" || Date.now() - t0 > 6000) setTimeout(hide, Math.max(0, 1800 - (Date.now() - t0))); else setTimeout(wait, 100); };
-  wait(); })();
+/* 開場動畫：約 3 秒，點一下可以跳過；每次打開 App、或離開超過 1 分鐘再回來都會播 */
+const SPLASH_MS = 3000;
+function playSplash(){
+  const sp = $("#splash"); if (!sp) return;
+  sp.classList.remove("hide"); sp.style.display = "flex";
+  sp.classList.add("replay"); void sp.offsetWidth; sp.classList.remove("replay");   // 重新開始動畫
+  const t0 = Date.now();
+  const hide = () => { if (sp.classList.contains("hide")) return; sp.classList.add("hide"); setTimeout(() => { sp.style.display = "none"; }, 500); };
+  sp.onclick = hide;
+  const wait = () => { if (state.screen !== "loading" || Date.now() - t0 > 8000) setTimeout(hide, Math.max(0, SPLASH_MS - (Date.now() - t0))); else setTimeout(wait, 100); };
+  wait();
+}
+playSplash();
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 60000) { playSplash(); if (state.screen === "main") reloadHome(); }
+});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", {scope: "./"}).catch(() => {});
 boot();
 })();
