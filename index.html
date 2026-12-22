@@ -136,7 +136,7 @@ async function call(action, extra){
 }
 
 /* ---------- 狀態 ---------- */
-const state = { screen: "loading", tab: "home", cfg: null, home: null, recorder: "", year: new Date().getFullYear(), busy: false, form: null, editRow: null };
+const state = { flt: {q: "", who: "", use: ""}, screen: "loading", tab: "home", cfg: null, home: null, recorder: "", year: new Date().getFullYear(), busy: false, form: null, editRow: null };
 const ICON = {"存入":"💰","存入自我提升金":"📚","現金":"💵","吃飯":"🍜","交通":"🚗","住宿":"🏨","其他花費":"🧾","換匯":"💱","借還款":"🤝","課程":"🎓","買賣":"📈","配息":"🌱","其他收支":"📌","期初":"📒"};
 const IN_USES = ["存入","存入自我提升金","配息"];
 const OUT_USES = ["現金","吃飯","交通","住宿","其他花費","課程"];
@@ -244,8 +244,13 @@ function renderList(m){
   const maxSp = Math.max(1, ...spend.map(([,v]) => v));
   const totSp = spend.reduce((t, [,v]) => t + v, 0) || 1;
   spend.sort((x, y) => y[1] - x[1]);
+  const F = state.flt, q = F.q.trim();
+  const shown = h.list.map((it, i) => [it, i]).filter(([it]) => (!F.who || it.who === F.who) && (!F.use || it.use === F.use) &&
+    (!q || [it.detail, it.who, it.use, it.note, it.date].join(" ").includes(q)));
+  const fIn = shown.reduce((t, [it]) => t + it.inn, 0), fOut = shown.reduce((t, [it]) => t + it.out, 0);
+  const whoOpts = [...new Set(h.list.map(x => x.who).filter(Boolean))], useOpts = [...new Set(h.list.map(x => x.use).filter(Boolean))];
   let lastM = "";
-  const items = h.list.map((it, i) => {
+  const items = shown.map(([it, i]) => {
     const mo = it.date.slice(0, 7); let head = "";
     if (mo !== lastM) { lastM = mo; head = `<div class="month">${Number(mo.slice(5))} 月</div>`; }
     const isIn = it.inn > 0, amt = isIn ? it.inn : it.out;
@@ -254,6 +259,15 @@ function renderList(m){
       <div class="mid"><div class="t1">${esc(it.detail || it.use)}</div><div class="t2">${esc(sub)}${it.pending?" · 待確認："+esc(it.pending):""}</div></div>
       <div class="amt ${isIn?"pos":""}">${isIn?"+":"−"}${money(amt)}</div></div>`;
   }).join("");
+  const filtering = F.who || F.use || q;
+  const bp = ys.byPerson ? Object.entries(ys.byPerson).filter(([,v]) => v).sort((x, y) => y[1] - x[1]) : [];
+  const loans = h.loans || [];
+  const privateCard = state.recorder ? `<div class="card" style="border:1.5px dashed var(--line)"><h2>🔒 只有記賬的人看得到</h2>
+    <div class="muted">${state.year} 年每個人存入</div>
+    ${bp.length ? bp.map(([k,v]) => `<div class="kv"><span>${esc(k)}</span><b>$ ${money(v)}</b></div>`).join("") : '<p class="muted small">這一年還沒有存入</p>'}
+    <div class="muted" style="margin-top:12px">借還款還沒還清（所有年份）</div>
+    ${loans.length ? loans.map(l => `<div class="kv"><span>${esc(l.who)}</span><b>${l.amount > 0 ? "還沒還 $ " + money(l.amount) : '<span class="muted">多存進來 $ ' + money(-l.amount) + "，請確認</span>"}</b></div>`).join("") : '<p class="muted small">都還清了 👍</p>'}
+    <div class="hint">爸媽同意不用還的那筆，修改時勾「不用還了」就不會算進來</div></div>` : "";
   m.innerHTML = yearChips() + `
   <div class="card"><h2>${state.year} 年</h2>
     <div class="kv"><span>年初餘額</span><b>$ ${money(ys.opening)}</b></div>
@@ -261,9 +275,20 @@ function renderList(m){
     <div class="kv"><span>${state.year === new Date().getFullYear() ? "目前餘額" : "年底餘額"}</span><b>$ ${money(ys.closing)}</b></div>
     ${spend.length ? `<div class="muted" style="margin-top:12px">花在哪裡（共 ${money(totSp)}）</div>${spend.map(([k,v]) => `<div style="margin-top:8px"><div class="kv" style="border:0;padding:0"><span>${ICON[k]||""} ${esc(k)}</span><b>${money(v)} <span class="muted small">${Math.round(v/totSp*100)}%</span></b></div><div class="bar"><div style="width:${Math.round(v/totSp*100)}%"></div></div></div>`).join("")}` : ""}
   </div>
-  <div class="card"><h2>每一筆</h2>${items || '<p class="muted">這一年還沒有紀錄</p>'}
+  ${privateCard}
+  <div class="card"><h2>每一筆</h2>
+    <input class="t" id="fq" placeholder="🔍 搜尋明細、備註" value="${esc(F.q)}">
+    <div class="row" style="margin-top:8px"><select class="t" id="fwho"><option value="">全部的人</option>${whoOpts.map(w => `<option ${w===F.who?"selected":""}>${esc(w)}</option>`).join("")}</select>
+      <select class="t" id="fuse"><option value="">全部用途</option>${useOpts.map(u => `<option ${u===F.use?"selected":""}>${esc(u)}</option>`).join("")}</select></div>
+    ${filtering ? `<div class="hint">找到 ${shown.length} 筆・入 ${money(fIn)}・出 ${money(fOut)} <button class="chip small" id="fclear" style="padding:2px 10px;margin-left:6px">清除</button></div>` : ""}
+    ${items || '<p class="muted">沒有符合的紀錄</p>'}
     ${state.recorder ? '<div class="hint">點一筆可以修改或刪除</div>' : ""}</div>`;
   bindYears(m);
+  const fq = $("#fq"); let tm;
+  fq.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { state.flt.q = fq.value; const pos = fq.selectionStart; renderList(m); const n = $("#fq"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
+  $("#fwho").onchange = e => { state.flt.who = e.target.value; renderList(m); };
+  $("#fuse").onchange = e => { state.flt.use = e.target.value; renderList(m); };
+  const fc = $("#fclear"); if (fc) fc.onclick = () => { state.flt = {q: "", who: "", use: ""}; renderList(m); };
   if (state.recorder) m.querySelectorAll(".item").forEach(el => el.onclick = () => openEdit(h.list[Number(el.dataset.i)]));
 }
 
@@ -311,6 +336,7 @@ function renderForm(m, inSheet){
       <div><label class="f">匯率</label><input class="t" id="rate" inputmode="decimal" value="${esc(f.rate)}"></div></div>
       ${f.cur && cfg.fx[f.cur] ? `<div class="hint">今日參考：1 ${esc(f.cur)} ＝ ${cfg.fx[f.cur]} 台幣 <button class="chip small" id="useFx" style="padding:3px 10px;margin-left:6px">用這個匯率</button></div>` : ""}
       <div class="hint">台幣、外幣、匯率填兩個，第三個會自動算</div>` : ""}
+    ${f.use === "借還款" ? `<label class="f" style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink)"><input type="checkbox" id="forgive" ${/不用還/.test(f.note) ? "checked" : ""} style="width:20px;height:20px"> 爸媽同意不用還了（不算進還沒還清）</label>` : ""}
     ${f.use ? `<label class="f">明細（可不填，會自動寫）</label><input class="t" id="detail" value="${esc(f.detail)}" placeholder="例如：爸媽來台灣聚餐">
     <label class="f">日期 ${f.date === todayStr() ? '<span class="pill">今天</span>' : ""}</label><input class="t" type="date" id="date" value="${esc(f.date)}">
     <details ${f.note || f.pending ? "open" : ""} style="margin-top:12px"><summary class="muted">備註、待確認（選填）</summary>
@@ -324,6 +350,8 @@ function renderForm(m, inSheet){
   const keep = () => {
     ["date","detail","amount","code","shares","price","fxAmt","rate","note","pending"].forEach(k => { const el = m.querySelector("#" + k); if (el) f[k] = el.value.trim(); });
     const p = m.querySelector("#prog"); if (p) f.prog = p.value;
+    const fg = m.querySelector("#forgive");
+    if (fg) { const has = /不用還/.test(f.note); if (fg.checked && !has) f.note = (f.note ? f.note + "；" : "") + "爸媽同意不用還"; if (!fg.checked && has) f.note = f.note.replace(/；?爸媽同意不用還|；?不用還了?/g, "").trim(); }
   };
   const rerender = () => { keep(); renderForm(m, inSheet); };
   m.querySelectorAll("[data-who]").forEach(b => b.onclick = () => {
