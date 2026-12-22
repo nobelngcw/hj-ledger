@@ -152,6 +152,26 @@ const store = {
   set(k, v){ try { localStorage.setItem("hj_" + k, JSON.stringify(v)); } catch(e){} },
   del(k){ try { localStorage.removeItem("hj_" + k); } catch(e){} }
 };
+/* 震動回饋：Android 用 vibrate；iPhone（iOS 18 以上）用系統開關的觸覺回饋 */
+const haptic = (function(){
+  let lbl = null;
+  function ios(){
+    if (!lbl) {
+      const id = "hjHaptic";
+      const inp = document.createElement("input"); inp.type = "checkbox"; inp.id = id; inp.setAttribute("switch", "");
+      lbl = document.createElement("label"); lbl.htmlFor = id;
+      [inp, lbl].forEach(el => { el.style.cssText = "position:fixed;left:-9999px;opacity:0;pointer-events:none"; document.body.appendChild(el); });
+    }
+    lbl.click();
+  }
+  return function(kind){
+    try {
+      if (store.get("noHaptic")) return;
+      if (navigator.vibrate) { navigator.vibrate(kind === "success" ? [12, 60, 18] : kind === "warn" ? [30, 40, 30] : 10); return; }
+      ios(); if (kind === "success" || kind === "warn") setTimeout(ios, 90);
+    } catch(e) {}
+  };
+})();
 function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2400); }
 
 /* API 網址：程式裡寫好的；測試時可用 ?api= 暫時換掉（不會記住） */
@@ -209,7 +229,7 @@ function render(){
   app.innerHTML = `<header><h1><img src="logo-a.png" alt="" class="hlogo">黃家賬戶</h1><div class="who">${state.recorder ? "記賬中：" + esc(state.recorder) : "全家一起存錢 💪"}</div></header>
   <main id="main"></main>
   <nav>${tabs.map(([k,i,t]) => `<button data-tab="${k}" class="${k===state.tab?"on":""} ${k==="add"?"add":""}"><i>${i}</i>${t}</button>`).join("")}</nav>`;
-  app.querySelectorAll("nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; if (state.tab === "add") { state.form = newForm(); state.editRow = null; } render(); window.scrollTo(0,0); });
+  app.querySelectorAll("nav button").forEach(b => b.onclick = () => { haptic(); state.tab = b.dataset.tab; if (state.tab === "add") { state.form = newForm(); state.editRow = null; } render(); window.scrollTo(0,0); });
   const m = $("#main");
   const bv = (state.cfg && state.cfg.version) || "";
   if (bv && bv < "v1.2") m.insertAdjacentHTML("beforebegin", `<div class="card" style="margin:12px 14px 0;background:var(--yellow)">⚠️ 後端是 ${esc(bv)}，比 App 舊，有些數字會顯示不出來。請用雲端的 Code.gs v1.2 更新部署。</div>`);
@@ -282,7 +302,7 @@ function yearChips(){
   return `<div class="years">${ys.map(y => `<button class="chip ${y===state.year?"on":""}" data-y="${y}">${y} 年</button>`).join("")}</div>`;
 }
 function bindYears(m){
-  m.querySelectorAll("[data-y]").forEach(b => b.onclick = async () => { state.year = Number(b.dataset.y); state.flt.from = ""; state.flt.to = ""; b.innerHTML = '<span class="spin" style="border-color:var(--navy);border-right-color:transparent"></span>'; await reloadHome(); });
+  m.querySelectorAll("[data-y]").forEach(b => b.onclick = async () => { haptic(); state.year = Number(b.dataset.y); state.flt.from = ""; state.flt.to = ""; b.innerHTML = '<span class="spin" style="border-color:var(--navy);border-right-color:transparent"></span>'; await reloadHome(); });
 }
 
 function renderList(m){
@@ -352,7 +372,7 @@ function renderList(m){
     else { f = y + "-01-01"; t = y + "-12-31"; }
     state.flt.from = f; state.flt.to = t; renderList(m);
   });
-  if (state.recorder) m.querySelectorAll(".item").forEach(el => el.onclick = () => openEdit(h.list[Number(el.dataset.i)]));
+  if (state.recorder) m.querySelectorAll(".item").forEach(el => el.onclick = () => haptic() || openEdit(h.list[Number(el.dataset.i)]));
 }
 
 /* ---------- 記一筆 ---------- */
@@ -417,14 +437,14 @@ function renderForm(m, inSheet){
     if (fg) { const has = /不用還/.test(f.note); if (fg.checked && !has) f.note = (f.note ? f.note + "；" : "") + "爸媽同意不用還"; if (!fg.checked && has) f.note = f.note.replace(/；?爸媽同意不用還|；?不用還了?/g, "").trim(); }
   };
   const rerender = () => { keep(); renderForm(m, inSheet); };
-  m.querySelectorAll("[data-who]").forEach(b => b.onclick = () => {
+  m.querySelectorAll("[data-who]").forEach(b => b.onclick = () => { haptic();
     keep(); f.who = f.who === b.dataset.who ? "" : b.dataset.who;
     if (!f.who) { f.use = ""; return renderForm(m, inSheet); }
     const u = usesFor(f.who); if (!u.includes(f.use)) f.use = u.length === 1 ? u[0] : "";
     if (f.use === "存入" && (cfg.savers||[]).includes(f.who) && !f.prog) f.prog = nextMonth(cfg.latest[f.who]);
     renderForm(m, inSheet);
   });
-  m.querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
+  m.querySelectorAll("[data-use]").forEach(b => b.onclick = () => { haptic();
     keep(); f.use = f.use === b.dataset.use ? "" : b.dataset.use;
     if (f.use && !f.dir && !IN_USES.includes(f.use) && !["換匯","借還款","其他收支","買賣"].includes(f.use)) f.dir = "out";
     if (f.use === "存入" && (cfg.savers||[]).includes(f.who) && !f.prog) f.prog = nextMonth(cfg.latest[f.who]);
@@ -442,9 +462,9 @@ function renderForm(m, inSheet){
     else toast(j.error || "沒有新增成功");
     renderForm(m, inSheet);
   });
-  m.querySelectorAll("[data-dir]").forEach(b => b.onclick = () => { f.dir = b.dataset.dir; rerender(); });
-  m.querySelectorAll("[data-trade]").forEach(b => b.onclick = () => { f.trade = b.dataset.trade; rerender(); });
-  m.querySelectorAll("[data-cur]").forEach(b => b.onclick = () => { f.cur = b.dataset.cur; rerender(); });
+  m.querySelectorAll("[data-dir]").forEach(b => b.onclick = () => { haptic(); f.dir = b.dataset.dir; rerender(); });
+  m.querySelectorAll("[data-trade]").forEach(b => b.onclick = () => { haptic(); f.trade = b.dataset.trade; rerender(); });
+  m.querySelectorAll("[data-cur]").forEach(b => b.onclick = () => { haptic(); f.cur = b.dataset.cur; rerender(); });
   const sharesEl = m.querySelector("#shares"), priceEl = m.querySelector("#price"), amtEl = m.querySelector("#amount");
   const autoTrade = () => { if (sharesEl && priceEl && amtEl && !amtEl.dataset.touched) { const v = Number(sharesEl.value) * Number(priceEl.value); if (v) amtEl.value = Math.round(v); } };
   if (sharesEl) { sharesEl.oninput = autoTrade; priceEl.oninput = autoTrade; }
@@ -460,7 +480,7 @@ function renderForm(m, inSheet){
   const uf = m.querySelector("#useFx"); if (uf) uf.onclick = () => { rateEl.value = cfg.fx[f.cur]; autoFx("rate"); };
   const fill = m.querySelector("#fill");
   if (fill) fill.onclick = () => {
-    const txt = m.querySelector("#say").value; if (!txt.trim()) return;
+    const txt = m.querySelector("#say").value; if (!txt.trim()) return; haptic();
     const p = window.LedgerParse.parse(txt);
     const nf = newForm();
     Object.keys(p).forEach(k => { if (p[k] !== undefined && p[k] !== "") nf[k] = String(p[k]); });
@@ -481,12 +501,13 @@ function renderForm(m, inSheet){
     else if (IN_USES.includes(e.use)) e.dir = "in";
     else if (OUT_USES.includes(e.use)) e.dir = "out";
     const err = !e.who ? "請選誰" : !e.use ? "請選用途" : !(Number(e.amount) > 0) ? "請填金額" : !e.dir ? "請選錢的方向" : "";
-    if (err) { m.querySelector("#ferr").textContent = err; return; }
+    if (err) { m.querySelector("#ferr").textContent = err; haptic("warn"); return; }
+    haptic();
     save.disabled = true; save.innerHTML = '<span class="spin"></span>';
     try {
       const j = editing ? await call("update", {row: state.editRow.row, check: checkOf(state.editRow), entry: e}) : await call("add", {entry: e});
       if (j.ok) {
-        toast(j.message || "記好了");
+        haptic("success"); toast(j.message || "記好了");
         if (!editing && f.use === "存入" && (cfg.savers||[]).includes(f.who)) cfg.latest[f.who] = f.prog;
         closeSheet(); state.tab = "list"; state.year = Number(e.date.slice(0, 4)); await reloadHome(); window.scrollTo(0, 0);
       } else { m.querySelector("#ferr").textContent = j.error || "沒有存成功"; save.disabled = false; save.textContent = editing ? "儲存修改" : "記下來"; }
@@ -494,6 +515,7 @@ function renderForm(m, inSheet){
   };
   const del = m.querySelector("#del");
   if (del) del.onclick = async () => {
+    haptic("warn");
     if (!confirm("確定要刪除這一筆？刪掉就救不回來了。")) return;
     del.disabled = true;
     const j = await call("delete", {row: state.editRow.row, check: checkOf(state.editRow)});
@@ -528,6 +550,8 @@ function renderMore(m){
       <input class="t" id="pin" type="password" inputmode="numeric" placeholder="PIN" style="margin-top:10px">
       <button class="btn" id="recGo">確認</button><div class="err" id="recErr"></div>`}
   </div>
+  <div class="card"><label style="display:flex;justify-content:space-between;align-items:center;font-size:16px"><span>📳 按鈕震動回饋</span><input type="checkbox" id="hapOn" ${store.get("noHaptic") ? "" : "checked"} style="width:22px;height:22px"></label>
+    <div class="hint">iPhone 需要 iOS 18 以上才有震動</div></div>
   <div class="card"><button class="btn ghost" id="refresh" style="margin-top:0">🔄 重新整理</button>
     <button class="btn ghost" id="logout">登出這支手機</button>
     <p class="center muted small">黃家賬戶 App ${esc((state.cfg && state.cfg.version) || "")}・資料都在 Google 試算表</p></div>`;
@@ -538,10 +562,11 @@ function renderMore(m){
     const pin = $("#pin").value.trim(); if (!pick) { $("#recErr").textContent = "請先選你是誰"; return; } if (!pin) return;
     const a = store.get("auth"); a.name = pick; a.pin = pin; store.set("auth", a);
     const j = await call("login");
-    if (j.ok && j.recorder) { state.recorder = j.recorder; toast("歡迎，" + j.recorder); await reloadHome(); state.tab = "add"; state.form = newForm(); render(); }
+    if (j.ok && j.recorder) { haptic("success"); state.recorder = j.recorder; toast("歡迎，" + j.recorder); await reloadHome(); state.tab = "add"; state.form = newForm(); render(); }
     else { delete a.name; delete a.pin; store.set("auth", a); $("#recErr").textContent = "PIN 不對"; }
   };
   const lo = $("#logoutRec"); if (lo) lo.onclick = async () => { const a = store.get("auth"); delete a.name; delete a.pin; store.set("auth", a); state.recorder = ""; await reloadHome(); render(); };
+  $("#hapOn").onchange = e => { if (e.target.checked) { store.del("noHaptic"); haptic("success"); } else store.set("noHaptic", true); };
   $("#refresh").onclick = async () => { await boot(); toast("更新好了"); };
   $("#logout").onclick = () => { if (confirm("登出後要重新輸入家庭密碼，確定嗎？")) { store.del("auth"); store.del("cache"); state.screen = "login"; render(); } };
 }
@@ -549,7 +574,7 @@ function renderMore(m){
 /* 下拉重新整理（手機） */
 let startY = null;
 window.addEventListener("touchstart", e => { startY = window.scrollY === 0 ? e.touches[0].clientY : null; }, {passive: true});
-window.addEventListener("touchend", e => { if (startY !== null && e.changedTouches[0].clientY - startY > 110 && state.screen === "main" && state.tab !== "add") { toast("更新中…"); reloadHome(); } startY = null; });
+window.addEventListener("touchend", e => { if (startY !== null && e.changedTouches[0].clientY - startY > 110 && state.screen === "main" && state.tab !== "add") { haptic(); toast("更新中…"); reloadHome(); } startY = null; });
 
 /* 開場動畫：約 3 秒，點一下可以跳過；每次打開 App、或離開超過 1 分鐘再回來都會播 */
 const SPLASH_MS = 3000;
