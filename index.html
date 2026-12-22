@@ -10,7 +10,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="favicon-32.png" sizes="32x32">
+<link rel="icon" href="icon-192.png" sizes="192x192">
 <script>
 /* Apps Script 網址 */
 window.API = "https://script.google.com/macros/s/AKfycbxTM1JJ1V9pqHvYAsi8ksPyPRluT9ucWBgybAK360jMuCfU8bQsGKsMxNXaNAJmy_7Nbg/exec";
@@ -28,7 +29,9 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-sy
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
 header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 18px 12px}
-header h1{margin:0;font-size:20px;letter-spacing:.06em}
+header h1{margin:0;font-size:20px;letter-spacing:.06em;display:flex;align-items:center;gap:10px}
+.hlogo{width:34px;height:34px;border-radius:9px}
+header .who{padding-left:44px}
 header .who{font-size:13px;opacity:.85}
 main{max-width:640px;margin:0 auto;padding:14px 14px 24px}
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
@@ -96,7 +99,7 @@ input.t:focus,select.t:focus,textarea.t:focus{outline:none;border-color:var(--na
 .sheet .body{background:var(--bg);width:100%;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
 .center{text-align:center}
 .login{max-width:420px;margin:12vh auto 0;padding:0 20px}
-.logo{width:84px;height:84px;border-radius:22px;display:block;margin:0 auto 14px;box-shadow:var(--shadow)}
+.logo{width:150px;height:150px;border-radius:34px;display:block;margin:0 auto 14px;box-shadow:var(--shadow)}
 .err{color:var(--red);font-size:14px;margin-top:8px;min-height:20px}
 .spin{display:inline-block;width:18px;height:18px;border:2.5px solid #fff;border-right-color:transparent;border-radius:50%;animation:s .7s linear infinite;vertical-align:-3px}
 @keyframes s{to{transform:rotate(360deg)}}
@@ -172,14 +175,14 @@ async function reloadHome(){
 /* ---------- 畫面 ---------- */
 function render(){
   const app = $("#app");
-  if (state.screen === "noapi") { app.innerHTML = `<div class="login center"><img class="logo" src="icon-192.png" alt=""><h2>還沒設定好</h2><p class="muted">App 還沒連上後端（Apps Script）。請姜衛把部署網址填進來。</p></div>`; return; }
-  if (state.screen === "loading") { app.innerHTML = `<div class="login center"><img class="logo" src="icon-192.png" alt=""><p class="muted">讀取中…</p></div>`; return; }
-  if (state.screen === "error") { app.innerHTML = `<div class="login center"><img class="logo" src="icon-192.png" alt=""><p>${esc(state.error)}</p><button class="btn" id="retry">再試一次</button></div>`; $("#retry").onclick = boot; return; }
+  if (state.screen === "noapi") { app.innerHTML = `<div class="login center"><img class="logo" src="logo-full.png" alt="黃家賬戶"><h2>還沒設定好</h2><p class="muted">App 還沒連上後端（Apps Script）。請姜衛把部署網址填進來。</p></div>`; return; }
+  if (state.screen === "loading") { app.innerHTML = `<div class="login center"><img class="logo" src="logo-full.png" alt="黃家賬戶"><p class="muted">讀取中…</p></div>`; return; }
+  if (state.screen === "error") { app.innerHTML = `<div class="login center"><img class="logo" src="logo-full.png" alt="黃家賬戶"><p>${esc(state.error)}</p><button class="btn" id="retry">再試一次</button></div>`; $("#retry").onclick = boot; return; }
   if (state.screen === "login") return renderLogin(app);
   const tabs = [["home","🏠","首頁"],["list","📋","紀錄"]];
   if (state.recorder) tabs.push(["add","＋","記一筆"]);
   tabs.push(["more","⋯","更多"]);
-  app.innerHTML = `<header><h1>黃家賬戶</h1><div class="who">${state.recorder ? "記賬中：" + esc(state.recorder) : "全家一起存錢 💪"}</div></header>
+  app.innerHTML = `<header><h1><img src="logo-a.png" alt="" class="hlogo">黃家賬戶</h1><div class="who">${state.recorder ? "記賬中：" + esc(state.recorder) : "全家一起存錢 💪"}</div></header>
   <main id="main"></main>
   <nav>${tabs.map(([k,i,t]) => `<button data-tab="${k}" class="${k===state.tab?"on":""} ${k==="add"?"add":""}"><i>${i}</i>${t}</button>`).join("")}</nav>`;
   app.querySelectorAll("nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; if (state.tab === "add") { state.form = newForm(); state.editRow = null; } render(); window.scrollTo(0,0); });
@@ -196,7 +199,7 @@ function render(){
 }
 
 function renderLogin(app){
-  app.innerHTML = `<div class="login"><img class="logo" src="icon-192.png" alt="">
+  app.innerHTML = `<div class="login"><img class="logo" src="logo-full.png" alt="黃家賬戶">
     <h2 class="center" style="margin:0 0 4px">黃家賬戶</h2><p class="center muted" style="margin:0 0 18px">一家人一起存錢，一起看見進步</p>
     <label class="f">家庭密碼</label><input class="t" id="pw" type="password" autocomplete="current-password" placeholder="問姜衛或姜翰">
     <button class="btn" id="go">進入</button><div class="err" id="err"></div></div>`;
