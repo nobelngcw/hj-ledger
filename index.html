@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>黃家賬戶</title>
 <meta name="theme-color" content="#1F3863">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,6 +23,7 @@ window.API = "https://script.google.com/macros/s/AKfycbxTM1JJ1V9pqHvYAsi8ksPyPRl
   --r:16px; --shadow:0 1px 3px rgba(20,30,50,.06),0 4px 14px rgba(20,30,50,.05);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body,button,a,input,select,textarea,.chip,.item{touch-action:manipulation}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -151,13 +152,13 @@ async function boot(){
   const auth = store.get("auth");
   if (!auth || !auth.password) { state.screen = "login"; return render(); }
   const c = store.get("cache");
-  if (c && c.home && state.screen !== "main") { state.cfg = c.cfg; state.home = c.home; state.recorder = c.recorder; state.year = c.home.year; state.screen = "main"; render(); }
+  if (c && c.v === 3 && c.home && state.screen !== "main") { state.cfg = c.cfg; state.home = c.home; state.recorder = c.recorder; state.year = c.home.year; state.screen = "main"; render(); }
   else if (state.screen !== "main") { state.screen = "loading"; render(); }
   try {
     const j = await call("boot", {year: state.year});
     if (!j.ok) { if (state.screen === "main") { toast(j.error || "更新失敗"); return; } if (state.screen !== "login") { state.screen = "error"; state.error = j.error; render(); } return; }
     state.cfg = j.config; state.home = j.home; state.recorder = j.recorder;
-    store.set("cache", {cfg: j.config, home: j.home, recorder: j.recorder});
+    store.set("cache", {v: 3, cfg: j.config, home: j.home, recorder: j.recorder});
     if (auth.name && auth.pin && !j.recorder) { toast("PIN 不對，先用看的模式"); }
     state.screen = "main"; render();
   } catch(e) { if (state.screen === "main") { toast("沒有網路，先顯示上次的資料"); return; } state.screen = "error"; state.error = "連不上，請檢查網路後再試"; render(); }
@@ -183,10 +184,15 @@ function render(){
   <nav>${tabs.map(([k,i,t]) => `<button data-tab="${k}" class="${k===state.tab?"on":""} ${k==="add"?"add":""}"><i>${i}</i>${t}</button>`).join("")}</nav>`;
   app.querySelectorAll("nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; if (state.tab === "add") { state.form = newForm(); state.editRow = null; } render(); window.scrollTo(0,0); });
   const m = $("#main");
-  if (state.tab === "home") renderHome(m);
-  else if (state.tab === "list") renderList(m);
-  else if (state.tab === "add") renderForm(m);
-  else renderMore(m);
+  try {
+    if (state.tab === "home") renderHome(m);
+    else if (state.tab === "list") renderList(m);
+    else if (state.tab === "add") renderForm(m);
+    else renderMore(m);
+  } catch (err) {
+    m.innerHTML = `<div class="card center"><p>這一頁暫時顯示不出來，正在重新讀取…</p><p class="muted small">${esc(err && err.message)}</p></div>`;
+    if (!render.retried) { render.retried = true; store.del("cache"); setTimeout(() => boot(), 300); }
+  }
 }
 
 function renderLogin(app){
@@ -209,7 +215,8 @@ function renderLogin(app){
 }
 
 function renderHome(m){
-  const h = state.home, a = h.account, s = h.saving, iv = h.invest;
+  const h = state.home, a = h.account || {}, s = h.saving || {head: [], rows: []}, iv = Object.assign({holdings: []}, h.invest || {});
+  if (!Array.isArray(iv.holdings)) iv.holdings = [];
   // 存款表：人在上方，年份在左邊，最後一列累計
   const people = s.rows.map(r => r[0]);
   const yearRows = s.head.slice(1).map((h, k) => [h, s.rows.map(r => r[k + 1])]).filter(([h, c]) => /累計/.test(h) || c.some(x => x));
