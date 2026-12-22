@@ -45,6 +45,9 @@ th,td{padding:8px 4px;text-align:center;border-bottom:1px solid var(--line)}
 th{color:var(--sub);font-weight:600;font-size:12px}
 td:first-child,th:first-child{text-align:left;white-space:nowrap;min-width:3.2em}
 td{white-space:nowrap}
+table.save th{font-size:15px;color:var(--navy)}
+table.save td{padding:10px 4px}
+table.save tr.total td{border-top:2px solid var(--navy);border-bottom:0;font-weight:700;color:var(--navy)}
 td.done{background:var(--greenBg);color:var(--green);font-weight:700;border-radius:8px}
 .pos{color:var(--green)} .neg{color:var(--red)}
 .note{border-radius:12px;padding:10px 12px;font-weight:600;font-size:15px}
@@ -207,13 +210,16 @@ function renderLogin(app){
 
 function renderHome(m){
   const h = state.home, a = h.account, s = h.saving, iv = h.invest;
-  const savingRows = s.rows.map(r => `<tr><td><b>${esc(r[0])}</b></td>${r.slice(1).map(c => `<td class="${/✓/.test(c)?"done":""}">${esc(c)}</td>`).join("")}</tr>`).join("");
+  // 存款表：人在上方，年份在左邊，最後一列累計
+  const people = s.rows.map(r => r[0]);
+  const yearRows = s.head.slice(1).map((h, k) => [h, s.rows.map(r => r[k + 1])]).filter(([h, c]) => /累計/.test(h) || c.some(x => x));
+  const savingRows = yearRows.map(([h, cells]) => `<tr class="${/累計/.test(h)?"total":""}"><td>${esc(h).replace("（", "<br><span class=\"muted small\">（").replace("）", "）</span>")}</td>${cells.map(c => `<td class="${/✓/.test(c)?"done":""}">${esc(c) || '<span class="muted">·</span>'}</td>`).join("")}</tr>`).join("");
   const good = iv.pnlNum >= 0;
   m.innerHTML = `
   <div class="card"><div class="muted">存摺餘額</div><div class="big">$ ${money(a.balance)}</div>
     <div class="row" style="margin-top:10px"><div><div class="muted">家庭基金</div><b>$ ${money(a.family)}</b></div><div><div class="muted">自我提升金</div><b>$ ${money(a.growth)}</b></div></div></div>
-  <div class="card"><h2>每月存款</h2>
-    <div style="overflow-x:auto"><table><thead><tr>${s.head.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${savingRows}</tbody></table></div>
+  <div class="card"><h2>存款</h2>
+    <table class="save"><thead><tr><th></th>${people.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${savingRows}</tbody></table>
     <div class="hint">有存就記一個月，存滿一年打 ✓。多少都好，重要的是一起養成習慣 🌱</div></div>
   <div class="card"><h2>投資</h2>
     <div class="note ${good?"pos":"neg"}">${esc(iv.sentence)}</div>
