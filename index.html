@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <script>
-/* Apps Script 網址（部署後填入）。測試時也可以用 ?api=網址 開一次，會記在這支手機上。 */
+/* Apps Script 網址 */
 window.API = "https://script.google.com/macros/s/AKfycbxTM1JJ1V9pqHvYAsi8ksPyPRluT9ucWBgybAK360jMuCfU8bQsGKsMxNXaNAJmy_7Nbg/exec";
 </script>
 <style>
@@ -43,7 +43,8 @@ main{max-width:640px;margin:0 auto;padding:14px 14px 24px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:8px 4px;text-align:center;border-bottom:1px solid var(--line)}
 th{color:var(--sub);font-weight:600;font-size:12px}
-td:first-child,th:first-child{text-align:left}
+td:first-child,th:first-child{text-align:left;white-space:nowrap;min-width:3.2em}
+td{white-space:nowrap}
 td.done{background:var(--greenBg);color:var(--green);font-weight:700;border-radius:8px}
 .pos{color:var(--green)} .neg{color:var(--red)}
 .note{border-radius:12px;padding:10px 12px;font-weight:600;font-size:15px}
@@ -55,6 +56,7 @@ nav button.on{color:var(--navy);font-weight:700}
 nav button.add i{background:var(--navy);color:#fff;width:46px;height:46px;line-height:46px;border-radius:50%;margin:-20px auto 2px;box-shadow:0 4px 12px rgba(31,56,99,.35)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font-size:15px}
+.chip.add-opt{border-style:dashed;color:var(--navy2)}
 .chip.on{border-color:var(--navy);background:var(--navy);color:#fff}
 .years{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px}
 label.f{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px;font-weight:600}
@@ -79,6 +81,7 @@ input.t:focus,select.t:focus,textarea.t:focus{outline:none;border-color:var(--na
 .item .t2{font-size:12px;color:var(--sub)}
 .item .amt{font-weight:700;white-space:nowrap}
 .item.pending{background:var(--yellow);border-radius:10px;padding-left:8px;padding-right:8px}
+.hold{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line)}
 .month{font-size:13px;color:var(--sub);font-weight:700;margin:14px 0 2px}
 .bar{height:8px;border-radius:6px;background:var(--chip);overflow:hidden;margin-top:4px}
 .bar>div{height:100%;background:var(--gold)}
@@ -111,6 +114,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money = n => (Number(n) || 0).toLocaleString("zh-TW", {maximumFractionDigits: 2});
 const pad = n => String(n).padStart(2, "0");
+const sign = t => /^-/.test(String(t).trim()) ? "neg" : (/^\+?[1-9]|^\+?0\.\d*[1-9]/.test(String(t).trim()) ? "pos" : "");
 const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
 const store = {
   get(k){ try { return JSON.parse(localStorage.getItem("hj_" + k)); } catch(e){ return null; } },
@@ -119,16 +123,15 @@ const store = {
 };
 function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2400); }
 
-/* API 網址：程式裡寫好的，或 ?api= 帶進來的 */
-(function(){ const q = new URLSearchParams(location.search).get("api"); if (q) { store.set("api", q); history.replaceState(null, "", location.pathname); } })();
-const API = window.API || store.get("api") || "";
+/* API 網址：程式裡寫好的；測試時可用 ?api= 暫時換掉（不會記住） */
+const API = new URLSearchParams(location.search).get("api") || window.API || "";
 
 async function call(action, extra){
   const auth = store.get("auth") || {};
   const body = Object.assign({action, password: auth.password, name: auth.name, pin: auth.pin}, extra || {});
   const r = await fetch(API, {method: "POST", body: JSON.stringify(body)});   // text/plain：不會觸發跨網域預檢
   const j = await r.json();
-  if (!j.ok && j.code === "BAD_PASSWORD") { store.del("auth"); state.screen = "login"; render(); }
+  if (!j.ok && j.code === "BAD_PASSWORD") { store.del("auth"); store.del("cache"); state.screen = "login"; render(); }
   return j;
 }
 
@@ -144,18 +147,21 @@ async function boot(){
   if (!API) { state.screen = "noapi"; return render(); }
   const auth = store.get("auth");
   if (!auth || !auth.password) { state.screen = "login"; return render(); }
-  state.screen = "loading"; render();
+  const c = store.get("cache");
+  if (c && c.home && state.screen !== "main") { state.cfg = c.cfg; state.home = c.home; state.recorder = c.recorder; state.year = c.home.year; state.screen = "main"; render(); }
+  else if (state.screen !== "main") { state.screen = "loading"; render(); }
   try {
     const j = await call("boot", {year: state.year});
-    if (!j.ok) { if (state.screen !== "login") { state.screen = "error"; state.error = j.error; render(); } return; }
+    if (!j.ok) { if (state.screen === "main") { toast(j.error || "更新失敗"); return; } if (state.screen !== "login") { state.screen = "error"; state.error = j.error; render(); } return; }
     state.cfg = j.config; state.home = j.home; state.recorder = j.recorder;
+    store.set("cache", {cfg: j.config, home: j.home, recorder: j.recorder});
     if (auth.name && auth.pin && !j.recorder) { toast("PIN 不對，先用看的模式"); }
     state.screen = "main"; render();
-  } catch(e) { state.screen = "error"; state.error = "連不上，請檢查網路後再試"; render(); }
+  } catch(e) { if (state.screen === "main") { toast("沒有網路，先顯示上次的資料"); return; } state.screen = "error"; state.error = "連不上，請檢查網路後再試"; render(); }
 }
 async function reloadHome(){
   const j = await call("home", {year: state.year});
-  if (j.ok) { state.home = j.home; render(); }
+  if (j.ok) { state.home = j.home; const c = store.get("cache"); if (c) { c.home = j.home; store.set("cache", c); } render(); }
   else toast(j.error || "讀取失敗");
 }
 
@@ -209,18 +215,19 @@ function renderHome(m){
   <div class="card"><h2>每月存款</h2>
     <div style="overflow-x:auto"><table><thead><tr>${s.head.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${savingRows}</tbody></table></div>
     <div class="hint">有存就記一個月，存滿一年打 ✓。多少都好，重要的是一起養成習慣 🌱</div></div>
-  <div class="card"><h2>爸媽的投資（姜衛代操作）</h2>
+  <div class="card"><h2>投資</h2>
     <div class="note ${good?"pos":"neg"}">${esc(iv.sentence)}</div>
-    <div class="kv"><span>持股</span><b>${esc(iv.shares)} 股</b></div>
-    <div class="kv"><span>00881 平均成本</span><b>${esc(iv.avgCost)}</b></div>
-    <div class="kv"><span>目前股價</span><b>${esc(iv.price)}</b></div>
-    <div class="kv"><span>目前市值</span><b>$ ${esc(iv.value)}</b></div>
-    <div class="kv"><span>整體損益</span><b class="${good?"pos":"neg"}">${esc(iv.pnl)}</b></div>
-    <div class="kv"><span>總報酬率（含配息）</span><b class="${good?"pos":"neg"}">${esc(iv.ret)}</b></div>
-    <div class="kv"><span>回本股價</span><b>${esc(iv.breakeven)}</b></div>
-    <div class="hint">股價約延遲 20 分鐘</div></div>
-  ${state.cfg && Object.keys(state.cfg.fx).length ? `<div class="card"><h2>今日參考匯率</h2>${Object.entries(state.cfg.fx).map(([k,v]) => `<div class="kv"><span>1 ${esc(k)}</span><b>${v} 台幣</b></div>`).join("")}</div>` : ""}
-  <p class="center muted small">下拉重新整理，或到「更多」按重新整理</p>`;
+    <div class="row" style="margin-top:12px;text-align:center">
+      <div><div class="muted small">整體損益</div><b class="${good?"pos":"neg"}" style="font-size:18px">${esc(iv.pnl)}</b></div>
+      <div><div class="muted small">總報酬率<br>（含配息）</div><b class="${sign(iv.ret)}" style="font-size:18px">${esc(iv.ret)}</b></div>
+      <div><div class="muted small">價差報酬率<br>（不含配息）</div><b class="${sign(iv.priceRet)}" style="font-size:18px">${esc(iv.priceRet)}</b></div>
+    </div>
+    <div class="muted" style="margin:14px 0 4px">目前持股</div>
+    ${iv.holdings.length ? iv.holdings.map(h => `<div class="hold"><div><b>${esc(h.code)}</b><div class="muted small">${esc(h.shares)} 股・平均成本 ${esc(h.avgCost)}</div></div>
+      <div style="text-align:right"><b>${esc(h.price)}</b><div class="small ${sign(h.ret)}">${esc(h.pnl)}（${esc(h.ret)}）</div></div></div>`).join("") : '<p class="muted small">目前沒有持股</p>'}
+    ${iv.holdings.length === 1 && iv.breakeven ? `<div class="kv"><span>回本股價</span><b>${esc(iv.breakeven)}</b></div>` : ""}
+    <div class="hint">已實現 ${esc(iv.realized)}・未實現 ${esc(iv.unrealized)}・股價約延遲 20 分鐘</div></div>
+  <p class="center muted small">往下拉可以更新</p>`;
 }
 
 function yearChips(){
@@ -235,6 +242,8 @@ function renderList(m){
   const h = state.home, ys = h.yearSum;
   const spend = Object.entries(ys.spend).filter(([,v]) => v > 0);
   const maxSp = Math.max(1, ...spend.map(([,v]) => v));
+  const totSp = spend.reduce((t, [,v]) => t + v, 0) || 1;
+  spend.sort((x, y) => y[1] - x[1]);
   let lastM = "";
   const items = h.list.map((it, i) => {
     const mo = it.date.slice(0, 7); let head = "";
@@ -250,7 +259,7 @@ function renderList(m){
     <div class="kv"><span>年初餘額</span><b>$ ${money(ys.opening)}</b></div>
     <div class="kv"><span>大家存入</span><b class="pos">+ ${money(ys.deposits)}</b></div>
     <div class="kv"><span>${state.year === new Date().getFullYear() ? "目前餘額" : "年底餘額"}</span><b>$ ${money(ys.closing)}</b></div>
-    ${spend.length ? `<div class="muted" style="margin-top:12px">花在哪裡</div>${spend.map(([k,v]) => `<div style="margin-top:8px"><div class="kv" style="border:0;padding:0"><span>${ICON[k]||""} ${esc(k)}</span><b>${money(v)}</b></div><div class="bar"><div style="width:${Math.round(v/maxSp*100)}%"></div></div></div>`).join("")}` : ""}
+    ${spend.length ? `<div class="muted" style="margin-top:12px">花在哪裡（共 ${money(totSp)}）</div>${spend.map(([k,v]) => `<div style="margin-top:8px"><div class="kv" style="border:0;padding:0"><span>${ICON[k]||""} ${esc(k)}</span><b>${money(v)} <span class="muted small">${Math.round(v/totSp*100)}%</span></b></div><div class="bar"><div style="width:${Math.round(v/totSp*100)}%"></div></div></div>`).join("")}` : ""}
   </div>
   <div class="card"><h2>每一筆</h2>${items || '<p class="muted">這一年還沒有紀錄</p>'}
     ${state.recorder ? '<div class="hint">點一筆可以修改或刪除</div>' : ""}</div>`;
@@ -285,9 +294,8 @@ function renderForm(m, inSheet){
     <textarea class="t" id="say" placeholder="講或打一句話…" style="margin-top:8px"></textarea>
     <button class="btn ghost" id="fill" style="margin-top:8px;padding:10px">帶入下面的欄位</button></div>`}
   <div class="card" style="margin-top:14px">
-    <label class="f">日期</label><input class="t" type="date" id="date" value="${esc(f.date)}">
-    <label class="f">誰</label><div class="chips">${cfg.who.map(w => `<button class="chip ${w===f.who?"on":""}" data-who="${esc(w)}">${esc(w)}</button>`).join("")}</div>
-    ${f.who ? `<label class="f">用途</label><div class="chips">${uses.map(u => `<button class="chip ${u===f.use?"on":""}" data-use="${esc(u)}">${ICON[u]||""} ${esc(u)}</button>`).join("")}</div>` : ""}
+    <label class="f" style="margin-top:0">誰 <span class="muted" style="font-weight:400">（這筆錢跟誰有關，再點一次可以取消）</span></label><div class="chips">${cfg.who.map(w => `<button class="chip ${w===f.who?"on":""}" data-who="${esc(w)}">${esc(w)}</button>`).join("")}<button class="chip add-opt" data-add="who">＋ 新增</button></div>
+    ${f.who ? `<label class="f">用途</label><div class="chips">${uses.map(u => `<button class="chip ${u===f.use?"on":""}" data-use="${esc(u)}">${ICON[u]||""} ${esc(u)}</button>`).join("")}${INVEST.includes(f.who) || f.who === "銀行" ? "" : '<button class="chip add-opt" data-add="use">＋ 新增</button>'}</div>` : ""}
     ${f.use === "買賣" ? `
       <label class="f">買還是賣</label><div class="seg"><button data-trade="buy" class="${f.trade==="buy"?"on":""}">買進（錢出去）</button><button data-trade="sell" class="${f.trade==="sell"?"on":""}">賣出（錢進來）</button></div>
       <div class="row"><div><label class="f">代號</label><input class="t" id="code" list="codes" value="${esc(f.code)}" inputmode="numeric"><datalist id="codes">${(cfg.codes||[]).map(c => `<option value="${esc(c)}">`).join("")}</datalist></div>
@@ -304,8 +312,10 @@ function renderForm(m, inSheet){
       ${f.cur && cfg.fx[f.cur] ? `<div class="hint">今日參考：1 ${esc(f.cur)} ＝ ${cfg.fx[f.cur]} 台幣 <button class="chip small" id="useFx" style="padding:3px 10px;margin-left:6px">用這個匯率</button></div>` : ""}
       <div class="hint">台幣、外幣、匯率填兩個，第三個會自動算</div>` : ""}
     ${f.use ? `<label class="f">明細（可不填，會自動寫）</label><input class="t" id="detail" value="${esc(f.detail)}" placeholder="例如：爸媽來台灣聚餐">
-    <label class="f">備註（選填）</label><input class="t" id="note" value="${esc(f.note)}">
-    <label class="f">待確認（不確定就寫在這，之後再改）</label><input class="t" id="pending" value="${esc(f.pending)}">` : ""}
+    <label class="f">日期 ${f.date === todayStr() ? '<span class="pill">今天</span>' : ""}</label><input class="t" type="date" id="date" value="${esc(f.date)}">
+    <details ${f.note || f.pending ? "open" : ""} style="margin-top:12px"><summary class="muted">備註、待確認（選填）</summary>
+    <label class="f">備註</label><input class="t" id="note" value="${esc(f.note)}">
+    <label class="f">待確認（不確定就寫在這，之後再改）</label><input class="t" id="pending" value="${esc(f.pending)}"></details>` : ""}
     <div class="err" id="ferr"></div>
     <button class="btn" id="save" ${f.use ? "" : "disabled"}>${editing ? "儲存修改" : "記下來"}</button>
     ${editing ? `<button class="btn danger" id="del">刪除這一筆</button><button class="btn ghost" id="cancel">取消</button>` : ""}
@@ -317,15 +327,28 @@ function renderForm(m, inSheet){
   };
   const rerender = () => { keep(); renderForm(m, inSheet); };
   m.querySelectorAll("[data-who]").forEach(b => b.onclick = () => {
-    keep(); f.who = b.dataset.who;
+    keep(); f.who = f.who === b.dataset.who ? "" : b.dataset.who;
+    if (!f.who) { f.use = ""; return renderForm(m, inSheet); }
     const u = usesFor(f.who); if (!u.includes(f.use)) f.use = u.length === 1 ? u[0] : "";
     if (f.use === "存入" && (cfg.savers||[]).includes(f.who) && !f.prog) f.prog = nextMonth(cfg.latest[f.who]);
     renderForm(m, inSheet);
   });
   m.querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
-    keep(); f.use = b.dataset.use;
+    keep(); f.use = f.use === b.dataset.use ? "" : b.dataset.use;
+    if (f.use && !f.dir && !IN_USES.includes(f.use) && !["換匯","借還款","其他收支","買賣"].includes(f.use)) f.dir = "out";
     if (f.use === "存入" && (cfg.savers||[]).includes(f.who) && !f.prog) f.prog = nextMonth(cfg.latest[f.who]);
     if (f.use === "買賣" && !f.code && cfg.codes.length === 1) f.code = cfg.codes[0];
+    renderForm(m, inSheet);
+  });
+  m.querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
+    keep();
+    const kind = b.dataset.add, label = kind === "who" ? "誰" : "用途";
+    const v = (prompt("新增一個「" + label + "」選項（例如：" + (kind === "who" ? "君君" : "醫療") + "）") || "").trim();
+    if (!v) return;
+    b.disabled = true;
+    const j = await call("addOption", {kind, value: v});
+    if (j.ok) { (kind === "who" ? cfg.who : cfg.uses).push(v); if (kind === "who") f.who = v; else { f.use = v; if (!f.dir) f.dir = "out"; } toast(j.message); }
+    else toast(j.error || "沒有新增成功");
     renderForm(m, inSheet);
   });
   m.querySelectorAll("[data-dir]").forEach(b => b.onclick = () => { f.dir = b.dataset.dir; rerender(); });
@@ -406,10 +429,7 @@ function renderMore(m){
   const auth = store.get("auth") || {};
   const recs = (state.cfg && state.cfg.recorders) || [];
   m.innerHTML = `
-  <div class="card"><h2>💡 建議新增項目</h2><p class="muted small" style="margin-top:0">想多一種用途、分類或功能？寫下來，姜衛和姜翰會看。</p>
-    <input class="t" id="sgName" placeholder="你的名字" value="${esc(store.get("sgName") || "")}">
-    <textarea class="t" id="sgText" placeholder="例如：用途多一個「醫療」" style="margin-top:8px;min-height:70px"></textarea>
-    <button class="btn" id="sgGo">送出建議</button></div>
+  ${state.cfg && Object.keys(state.cfg.fx).length ? `<div class="card"><h2>💱 今日參考匯率</h2>${Object.entries(state.cfg.fx).map(([k,v]) => `<div class="kv"><span>1 ${esc(k)}</span><b>${v} 台幣</b></div>`).join("")}<div class="hint">Google 的市場價，實際換錢通常會差一點</div></div>` : ""}
   <div class="card"><h2>🔑 記賬的人</h2>
     ${state.recorder ? `<p>目前是 <b>${esc(state.recorder)}</b> 在記賬。</p><button class="btn ghost" id="logoutRec">改回只看的模式</button>` : `
       <p class="muted small" style="margin-top:0">只有記賬的人需要。輸入 PIN 後可以記一筆、修改和刪除。</p>
@@ -420,12 +440,6 @@ function renderMore(m){
   <div class="card"><button class="btn ghost" id="refresh" style="margin-top:0">🔄 重新整理</button>
     <button class="btn ghost" id="logout">登出這支手機</button>
     <p class="center muted small">黃家賬戶 App ${esc((state.cfg && state.cfg.version) || "")}・資料都在 Google 試算表</p></div>`;
-  $("#sgGo").onclick = async () => {
-    const text = $("#sgText").value.trim(), name = $("#sgName").value.trim(); if (!text) return;
-    store.set("sgName", name);
-    const j = await call("suggest", {name: name, text: text});
-    toast(j.ok ? j.message : (j.error || "沒有送出")); if (j.ok) $("#sgText").value = "";
-  };
   let pick = auth.name || "";
   m.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { pick = b.dataset.n; m.querySelectorAll("[data-n]").forEach(x => x.classList.toggle("on", x === b)); });
   const recGo = $("#recGo");
@@ -438,7 +452,7 @@ function renderMore(m){
   };
   const lo = $("#logoutRec"); if (lo) lo.onclick = async () => { const a = store.get("auth"); delete a.name; delete a.pin; store.set("auth", a); state.recorder = ""; await reloadHome(); render(); };
   $("#refresh").onclick = async () => { await boot(); toast("更新好了"); };
-  $("#logout").onclick = () => { if (confirm("登出後要重新輸入家庭密碼，確定嗎？")) { store.del("auth"); state.screen = "login"; render(); } };
+  $("#logout").onclick = () => { if (confirm("登出後要重新輸入家庭密碼，確定嗎？")) { store.del("auth"); store.del("cache"); state.screen = "login"; render(); } };
 }
 
 /* 下拉重新整理（手機） */
