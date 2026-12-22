@@ -212,7 +212,7 @@ function render(){
   app.querySelectorAll("nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; if (state.tab === "add") { state.form = newForm(); state.editRow = null; } render(); window.scrollTo(0,0); });
   const m = $("#main");
   const bv = (state.cfg && state.cfg.version) || "";
-  if (state.recorder && bv && bv < "v1.2") m.insertAdjacentHTML("beforebegin", `<div class="card" style="margin:12px 14px 0;background:var(--yellow)">⚠️ 後端是 ${esc(bv)}，比 App 舊，有些數字會顯示不出來。請用雲端的 Code.gs v1.2 更新部署。</div>`);
+  if (bv && bv < "v1.2") m.insertAdjacentHTML("beforebegin", `<div class="card" style="margin:12px 14px 0;background:var(--yellow)">⚠️ 後端是 ${esc(bv)}，比 App 舊，有些數字會顯示不出來。請用雲端的 Code.gs v1.2 更新部署。</div>`);
   try {
     if (state.tab === "home") renderHome(m);
     else if (state.tab === "list") renderList(m);
@@ -246,6 +246,11 @@ function renderLogin(app){
 function renderHome(m){
   const h = state.home, a = h.account || {}, s = h.saving || {head: [], rows: []}, iv = Object.assign({holdings: []}, h.invest || {});
   if (!Array.isArray(iv.holdings)) iv.holdings = [];
+  // 舊版後端（v1.0）沒有持股清單：用它給的單一持股資料補上
+  if (!iv.holdings.length && iv.shares && iv.shares !== "0") {
+    const code = ((state.cfg && state.cfg.codes) || [])[0] || "00881";
+    iv.holdings = [{code, shares: iv.shares, avgCost: iv.avgCost || "", price: iv.price || "", value: iv.value || "", pnl: "", ret: ""}];
+  }
   // 存款表：人在上方，年份在左邊，最後一列累計
   const people = s.rows.map(r => r[0]);
   const yearRows = s.head.slice(1).map((h, k) => [h, s.rows.map(r => r[k + 1])]).filter(([h, c]) => /累計/.test(h) || c.some(x => x));
@@ -262,13 +267,13 @@ function renderHome(m){
     <div class="row" style="margin-top:12px;text-align:center">
       <div><div class="muted small">整體損益</div><b class="${good?"pos":"neg"}" style="font-size:18px">${esc(iv.pnl)}</b></div>
       <div><div class="muted small">總報酬率<br>（含配息）</div><b class="${sign(iv.ret)}" style="font-size:18px">${esc(iv.ret)}</b></div>
-      <div><div class="muted small">價差報酬率<br>（不含配息）</div><b class="${sign(iv.priceRet)}" style="font-size:18px">${esc(iv.priceRet)}</b></div>
+      <div><div class="muted small">價差報酬率<br>（不含配息）</div><b class="${sign(iv.priceRet)}" style="font-size:18px">${esc(iv.priceRet || "—")}</b></div>
     </div>
     <div class="muted" style="margin:14px 0 4px">目前持股</div>
     ${iv.holdings.length ? iv.holdings.map(h => `<div class="hold"><div><b>${esc(h.code)}</b><div class="muted small">${esc(h.shares)} 股・平均成本 ${esc(h.avgCost)}</div></div>
-      <div style="text-align:right"><b>${esc(h.price)}</b><div class="small ${sign(h.ret)}">${esc(h.pnl)}（${esc(h.ret)}）</div></div></div>`).join("") : '<p class="muted small">目前沒有持股</p>'}
+      <div style="text-align:right"><b>${esc(h.price)}</b><div class="small ${sign(h.ret)}">${h.pnl ? esc(h.pnl) + "（" + esc(h.ret) + "）" : "市值 " + esc(h.value)}</div></div></div>`).join("") : '<p class="muted small">目前沒有持股</p>'}
     ${iv.holdings.length === 1 && iv.breakeven ? `<div class="kv"><span>回本股價</span><b>${esc(iv.breakeven)}</b></div>` : ""}
-    <div class="hint">已實現 ${esc(iv.realized)}・未實現 ${esc(iv.unrealized)}・股價約延遲 20 分鐘</div></div>
+    <div class="hint">${iv.realized ? "已實現 " + esc(iv.realized) + "・未實現 " + esc(iv.unrealized) + "・" : ""}股價約延遲 20 分鐘</div></div>
   <p class="center muted small">往下拉可以更新</p>`;
 }
 
