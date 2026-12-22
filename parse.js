@@ -127,6 +127,11 @@
     else if (/存進|存回|轉進|轉入|匯入|給帳戶|給賬戶|還給帳戶|還給賬戶|收到/.test(t)) r.dir = 'in';
     else if (/拿出|領出|轉出|付|給/.test(t)) r.dir = 'out';
 
+    // 明細：拿掉金額，只留文字（例如「家庭聚餐 2200」→「家庭聚餐」）
+    let det = t;
+    if (r.amount) det = det.replace(new RegExp('(?<![\\d.])' + String(r.amount).replace('.', '\\.') + '(?![\\d.])\\s*(?:元|塊|块)?'), ' ');
+    det = det.replace(/\s+/g, ' ').trim();
+    r.detail = det || '';
     if (r.use === '換匯' && r.amount && r.fxAmt) r.rate = Math.round(r.amount / r.fxAmt * 1000) / 1000;
     return r;
   }
