@@ -100,7 +100,7 @@ input.t:focus,select.t:focus,textarea.t:focus{outline:none;border-color:var(--na
 .sheet.show{display:flex}
 .sheet .body{background:var(--bg);width:100%;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
 .center{text-align:center}
-.login{max-width:420px;margin:12vh auto 0;padding:0 20px}
+.login{max-width:420px;margin:7vh auto 0;padding:0 20px}
 .logo{width:150px;height:150px;border-radius:34px;display:block;margin:0 auto 14px;box-shadow:var(--shadow)}
 .err{color:var(--red);font-size:14px;margin-top:8px;min-height:20px}
 .spin{display:inline-block;width:18px;height:18px;border:2.5px solid #fff;border-right-color:transparent;border-radius:50%;animation:s .7s linear infinite;vertical-align:-3px}
@@ -127,6 +127,17 @@ input.t:focus,select.t:focus,textarea.t:focus{outline:none;border-color:var(--na
 @keyframes driftR{0%,100%{transform:translateX(0)}50%{transform:translateX(-8%)}}
 #splash.replay *{animation-name:none!important}
 @media (prefers-reduced-motion: reduce){#splash *{animation:none!important}}
+
+.pindots{display:flex;gap:16px;justify-content:center;margin:18px 0 8px}
+.pindots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--navy);display:block;transition:background .1s}
+.pindots i.on{background:var(--navy)}
+.pindots.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+.pinpad{display:grid;grid-template-columns:repeat(3,72px);gap:14px 26px;justify-content:center;margin:10px auto 0}
+.pinpad button{width:72px;height:72px;padding:0;border-radius:50%;border:none;background:#fff;box-shadow:var(--shadow);font-size:26px;font-weight:700;color:var(--ink);-webkit-user-select:none;user-select:none}
+.pinpad button:active{background:var(--chip)}
+.pinpad button.fn{background:none;box-shadow:none;font-size:15px;color:var(--sub)}
+.pinmsg{min-height:22px;font-size:14px;color:var(--red);text-align:center;margin-top:8px}
 </style>
 </head>
 <body>
@@ -183,7 +194,7 @@ async function call(action, extra){
   const body = Object.assign({action, password: auth.password, name: auth.name, pin: auth.pin}, extra || {});
   const r = await fetch(API, {method: "POST", body: JSON.stringify(body)});   // text/plain：不會觸發跨網域預檢
   const j = await r.json();
-  if (!j.ok && j.code === "BAD_PASSWORD") { store.del("auth"); store.del("cache"); state.screen = "login"; render(); }
+  if (!j.ok && j.code === "BAD_PASSWORD" && action !== "login") { store.del("auth"); store.del("cache"); state.screen = "login"; render(); }
   return j;
 }
 
@@ -245,23 +256,46 @@ function render(){
   }
 }
 
+/* 數字鍵盤（和時光屋一樣）：輸入 4 碼自動送出 */
+function pinPad(host, onDone, len){
+  len = len || 4; let val = "";
+  host.innerHTML = `<div class="pindots">${"<i></i>".repeat(len)}</div><div class="pinpad"></div><div class="pinmsg"></div>`;
+  const dots = [...host.querySelectorAll(".pindots i")], pad = host.querySelector(".pinpad"), msg = host.querySelector(".pinmsg"), dotsBox = host.querySelector(".pindots");
+  const draw = () => dots.forEach((d, i) => d.classList.toggle("on", i < val.length));
+  const api = {
+    error(t){ val = ""; draw(); msg.style.color = ""; msg.textContent = t; dotsBox.classList.remove("shake"); void dotsBox.offsetWidth; dotsBox.classList.add("shake"); haptic("warn"); busy = false; },
+    wait(t){ msg.style.color = "var(--sub)"; msg.textContent = t || "確認中…"; }
+  };
+  let busy = false;
+  ["1","2","3","4","5","6","7","8","9","","0","⌫"].forEach(k => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = k;
+    if (!k) { b.className = "fn"; b.disabled = true; }
+    if (k === "⌫") { b.className = "fn"; b.setAttribute("aria-label", "刪除"); }
+    b.onclick = () => {
+      if (busy) return;
+      if (k === "⌫") { val = val.slice(0, -1); draw(); haptic(); return; }
+      if (!k || val.length >= len) return;
+      val += k; draw(); haptic(); msg.textContent = "";
+      if (val.length === len) { busy = true; setTimeout(() => onDone(val, api), 120); }
+    };
+    pad.appendChild(b);
+  });
+  return api;
+}
+
 function renderLogin(app){
   app.innerHTML = `<div class="login"><img class="logo" src="logo-full.png" alt="黃家賬戶">
-    <h2 class="center" style="margin:0 0 4px">黃家賬戶</h2><p class="center muted" style="margin:0 0 18px">一家人一起存錢，一起看見進步</p>
-    <label class="f">家庭密碼</label><input class="t" id="pw" type="password" autocomplete="current-password" placeholder="問姜衛或姜翰">
-    <button class="btn" id="go">進入</button><div class="err" id="err"></div></div>`;
-  const go = async () => {
-    const pw = $("#pw").value.trim(); if (!pw) return;
-    $("#go").disabled = true; $("#go").innerHTML = '<span class="spin"></span>';
+    <h2 class="center" style="margin:0 0 4px">黃家賬戶</h2><p class="center muted" style="margin:0">輸入 4 位數家庭密碼</p>
+    <div id="pinHost"></div><p class="center muted small" style="margin-top:14px">密碼問姜衛或姜翰</p></div>`;
+  pinPad($("#pinHost"), async (pw, ui) => {
+    ui.wait();
     store.set("auth", {password: pw});
     try {
       const j = await call("login");
-      if (j.ok) return boot();
-      $("#err").textContent = j.error || "密碼不對"; store.del("auth");
-    } catch(e) { $("#err").textContent = "連不上，請檢查網路"; }
-    $("#go").disabled = false; $("#go").textContent = "進入";
-  };
-  $("#go").onclick = go; $("#pw").onkeydown = e => { if (e.key === "Enter") go(); };
+      if (j.ok) { haptic("success"); return boot(); }
+      store.del("auth"); ui.error(j.error || "密碼不對，再試一次");
+    } catch(e) { store.del("auth"); ui.error("連不上，請檢查網路"); }
+  });
 }
 
 function renderHome(m){
@@ -565,8 +599,7 @@ function renderMore(m){
     ${state.recorder ? `<p>目前是 <b>${esc(state.recorder)}</b> 在記賬。</p><button class="btn ghost" id="logoutRec">改回只看的模式</button>` : `
       <p class="muted small" style="margin-top:0">只有記賬的人需要。輸入 PIN 後可以記一筆、修改和刪除。</p>
       <div class="chips" id="recNames">${recs.map(n => `<button class="chip ${n===auth.name?"on":""}" data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>
-      <input class="t" id="pin" type="password" inputmode="numeric" placeholder="PIN" style="margin-top:10px">
-      <button class="btn" id="recGo">確認</button><div class="err" id="recErr"></div>`}
+      <div id="recPad"></div>`}
   </div>
   <div class="card"><label style="display:flex;justify-content:space-between;align-items:center;font-size:16px"><span>📳 按鈕震動回饋</span><input type="checkbox" id="hapOn" ${store.get("noHaptic") ? "" : "checked"} style="width:22px;height:22px"></label>
     <div class="hint">iPhone 需要 iOS 18 以上才有震動</div></div>
@@ -575,14 +608,15 @@ function renderMore(m){
     <p class="center muted small">黃家賬戶 App ${esc((state.cfg && state.cfg.version) || "")}・資料都在 Google 試算表</p></div>`;
   let pick = auth.name || "";
   m.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { pick = b.dataset.n; m.querySelectorAll("[data-n]").forEach(x => x.classList.toggle("on", x === b)); });
-  const recGo = $("#recGo");
-  if (recGo) recGo.onclick = async () => {
-    const pin = $("#pin").value.trim(); if (!pick) { $("#recErr").textContent = "請先選你是誰"; return; } if (!pin) return;
+  const recPad = $("#recPad");
+  if (recPad) pinPad(recPad, async (pin, ui) => {
+    if (!pick) { ui.error("請先點上面你的名字"); return; }
+    ui.wait();
     const a = store.get("auth"); a.name = pick; a.pin = pin; store.set("auth", a);
     const j = await call("login");
     if (j.ok && j.recorder) { haptic("success"); state.recorder = j.recorder; toast("歡迎，" + j.recorder); await reloadHome(); state.tab = "add"; state.form = newForm(); render(); }
-    else { delete a.name; delete a.pin; store.set("auth", a); $("#recErr").textContent = "PIN 不對"; }
-  };
+    else { delete a.name; delete a.pin; store.set("auth", a); ui.error("PIN 不對，再試一次"); }
+  });
   const lo = $("#logoutRec"); if (lo) lo.onclick = async () => { const a = store.get("auth"); delete a.name; delete a.pin; store.set("auth", a); state.recorder = ""; await reloadHome(); render(); };
   $("#hapOn").onchange = e => { if (e.target.checked) { store.del("noHaptic"); haptic("success"); } else store.set("noHaptic", true); };
   $("#refresh").onclick = async () => { await boot(); toast("更新好了"); };
