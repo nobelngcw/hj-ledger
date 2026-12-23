@@ -90,6 +90,7 @@ input.t:focus,select.t:focus,textarea.t:focus{outline:none;border-color:var(--na
 .item .amt{font-weight:700;white-space:nowrap}
 .item.pending{background:var(--yellow);border-radius:10px;padding-left:8px;padding-right:8px}
 .hold{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line)}
+#fres{min-height:60vh}
 .month{font-size:13px;color:var(--sub);font-weight:700;margin:14px 0 2px}
 .bar{height:8px;border-radius:6px;background:var(--chip);overflow:hidden;margin-top:4px}
 .bar>div{height:100%;background:var(--gold)}
@@ -305,18 +306,18 @@ function bindYears(m){
   m.querySelectorAll("[data-y]").forEach(b => b.onclick = async () => { haptic(); state.year = Number(b.dataset.y); state.flt.from = ""; state.flt.to = ""; b.innerHTML = '<span class="spin" style="border-color:var(--navy);border-right-color:transparent"></span>'; await reloadHome(); });
 }
 
-function renderList(m){
-  const h = state.home, ys = h.yearSum;
-  const spend = Object.entries(ys.spend).filter(([,v]) => v > 0);
-  const maxSp = Math.max(1, ...spend.map(([,v]) => v));
-  const totSp = spend.reduce((t, [,v]) => t + v, 0) || 1;
-  spend.sort((x, y) => y[1] - x[1]);
-  const F = state.flt, q = F.q.trim();
-  const shown = h.list.map((it, i) => [it, i]).filter(([it]) => (!F.who || it.who === F.who) && (!F.use || it.use === F.use) &&
+function filteredItems(){
+  const h = state.home, F = state.flt, q = F.q.trim();
+  return h.list.map((it, i) => [it, i]).filter(([it]) => (!F.who || it.who === F.who) && (!F.use || it.use === F.use) &&
     (!F.from || it.date >= F.from) && (!F.to || it.date <= F.to) &&
     (!q || [it.detail, it.who, it.use, it.note, it.date].join(" ").includes(q)));
+}
+/* 只更新「每一筆」的結果區，篩選欄位本身不重畫，畫面就不會跳 */
+function refreshItems(){
+  const box = $("#fres"); if (!box) return;
+  const h = state.home, F = state.flt, shown = filteredItems();
   const fIn = shown.reduce((t, [it]) => t + it.inn, 0), fOut = shown.reduce((t, [it]) => t + it.out, 0);
-  const whoOpts = [...new Set(h.list.map(x => x.who).filter(Boolean))], useOpts = [...new Set(h.list.map(x => x.use).filter(Boolean))];
+  const filtering = F.who || F.use || F.q.trim() || F.from || F.to;
   let lastM = "";
   const items = shown.map(([it, i]) => {
     const mo = it.date.slice(0, 7); let head = "";
@@ -327,7 +328,24 @@ function renderList(m){
       <div class="mid"><div class="t1">${esc(it.detail || it.use)}</div><div class="t2">${esc(sub)}${it.pending?" · 待確認："+esc(it.pending):""}</div></div>
       <div class="amt ${isIn?"pos":""}">${isIn?"+":"−"}${money(amt)}</div></div>`;
   }).join("");
-  const filtering = F.who || F.use || q || F.from || F.to;
+  box.innerHTML = `${filtering ? `<div class="hint">找到 ${shown.length} 筆・入 ${money(fIn)}・出 ${money(fOut)} <button class="chip small" id="fclear" style="padding:2px 10px;margin-left:6px">清除</button></div>` : ""}
+    ${items || '<p class="muted">沒有符合的紀錄</p>'}`;
+  const fc = $("#fclear"); if (fc) fc.onclick = () => {
+    haptic(); state.flt = {q: "", who: "", use: "", from: "", to: ""};
+    ["#fq","#ffrom","#fto"].forEach(k => { const el = $(k); if (el) el.value = ""; }); $("#fwho").value = ""; $("#fuse").value = "";
+    markRange(); refreshItems();
+  };
+  if (state.recorder) box.querySelectorAll(".item").forEach(el => el.onclick = () => haptic() || openEdit(h.list[Number(el.dataset.i)]));
+}
+function markRange(k){ document.querySelectorAll("[data-rng]").forEach(b => b.classList.toggle("on", b.dataset.rng === k)); }
+
+function renderList(m){
+  const h = state.home, ys = h.yearSum;
+  const spend = Object.entries(ys.spend).filter(([,v]) => v > 0);
+  const totSp = spend.reduce((t, [,v]) => t + v, 0) || 1;
+  spend.sort((x, y) => y[1] - x[1]);
+  const F = state.flt;
+  const whoOpts = [...new Set(h.list.map(x => x.who).filter(Boolean))], useOpts = [...new Set(h.list.map(x => x.use).filter(Boolean))];
   const bp = ys.byPerson ? Object.entries(ys.byPerson).filter(([,v]) => v).sort((x, y) => y[1] - x[1]) : [];
   const loans = h.loans || [];
   const privateCard = state.recorder ? `<div class="card" style="border:1.5px dashed var(--line)"><h2>🔒 只有記賬的人看得到</h2>
@@ -350,18 +368,18 @@ function renderList(m){
       <select class="t" id="fuse"><option value="">全部用途</option>${useOpts.map(u => `<option ${u===F.use?"selected":""}>${esc(u)}</option>`).join("")}</select></div>
     <div class="row" style="margin-top:8px;align-items:center"><input class="t" style="min-width:0" type="date" id="ffrom" value="${esc(F.from)}" min="${state.year}-01-01" max="${state.year}-12-31"><span class="muted" style="flex:0">到</span><input class="t" style="min-width:0" type="date" id="fto" value="${esc(F.to)}" min="${state.year}-01-01" max="${state.year}-12-31"></div>
     <div class="chips" style="margin-top:8px">${[["本月","m"],["上個月","pm"],["近 3 個月","q"],["今年","y"]].map(([t,k]) => `<button class="chip small" data-rng="${k}" style="padding:4px 12px">${t}</button>`).join("")}</div>
-    ${filtering ? `<div class="hint">找到 ${shown.length} 筆・入 ${money(fIn)}・出 ${money(fOut)} <button class="chip small" id="fclear" style="padding:2px 10px;margin-left:6px">清除</button></div>` : ""}
-    ${items || '<p class="muted">沒有符合的紀錄</p>'}
+    <div id="fres"></div>
     ${state.recorder ? '<div class="hint">點一筆可以修改或刪除</div>' : ""}</div>`;
   bindYears(m);
   const fq = $("#fq"); let tm;
-  fq.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { state.flt.q = fq.value; const pos = fq.selectionStart; renderList(m); const n = $("#fq"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
-  $("#fwho").onchange = e => { state.flt.who = e.target.value; renderList(m); };
-  $("#fuse").onchange = e => { state.flt.use = e.target.value; renderList(m); };
-  const fc = $("#fclear"); if (fc) fc.onclick = () => { state.flt = {q: "", who: "", use: "", from: "", to: ""}; renderList(m); };
-  $("#ffrom").onchange = e => { state.flt.from = e.target.value; renderList(m); };
-  $("#fto").onchange = e => { state.flt.to = e.target.value; renderList(m); };
+  fq.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { state.flt.q = fq.value; refreshItems(); }, 200); };
+  $("#fwho").onchange = e => { state.flt.who = e.target.value; refreshItems(); };
+  $("#fuse").onchange = e => { state.flt.use = e.target.value; refreshItems(); };
+  const fromEl = $("#ffrom"), toEl = $("#fto");
+  fromEl.onchange = () => { state.flt.from = fromEl.value; markRange(); refreshItems(); };
+  toEl.onchange = () => { state.flt.to = toEl.value; markRange(); refreshItems(); };
   m.querySelectorAll("[data-rng]").forEach(b => b.onclick = () => {
+    haptic();
     const d = new Date(), y = state.year, cm = d.getFullYear() === y ? d.getMonth() + 1 : 12;
     const last = (yy, mm) => new Date(yy, mm, 0).getDate();
     const ym = (yy, mm) => yy + "-" + pad(mm);
@@ -370,9 +388,9 @@ function renderList(m){
     else if (b.dataset.rng === "pm") { const mm = Math.max(1, cm - 1); f = ym(y, mm) + "-01"; t = ym(y, mm) + "-" + last(y, mm); }
     else if (b.dataset.rng === "q") { const mm = Math.max(1, cm - 2); f = ym(y, mm) + "-01"; t = ym(y, cm) + "-" + last(y, cm); }
     else { f = y + "-01-01"; t = y + "-12-31"; }
-    state.flt.from = f; state.flt.to = t; renderList(m);
+    state.flt.from = f; state.flt.to = t; fromEl.value = f; toEl.value = t; markRange(b.dataset.rng); refreshItems();
   });
-  if (state.recorder) m.querySelectorAll(".item").forEach(el => el.onclick = () => haptic() || openEdit(h.list[Number(el.dataset.i)]));
+  refreshItems();
 }
 
 /* ---------- 記一筆 ---------- */
